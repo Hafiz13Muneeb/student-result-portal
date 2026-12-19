@@ -243,6 +243,79 @@
       margin-bottom: 10px;
     }
 
+    .compare-verdict {
+      font-size: 0.92rem;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+
+    .compare-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: start;
+    }
+
+    @media (max-width: 700px) {
+      .compare-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .compare-panel {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      min-width: 0;
+    }
+
+    .compare-panel.right {
+      background: #fff7ed;
+      border-color: #fed7aa;
+    }
+
+    .panel-title {
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+    }
+
+    .panel-sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .panel-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0;
+    }
+
+    .panel-summary span {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+    }
+
+    .compare-panel table {
+      font-size: 0.82rem;
+    }
+
+    .compare-panel th,
+    .compare-panel td {
+      padding: 6px;
+      white-space: nowrap;
+    }
+
     .diff-positive {
       color: var(--pass-text);
       font-weight: 600;
@@ -364,19 +437,45 @@
       <div id="compareError" class="alert hidden"></div>
 
       <div id="compareOutput" class="hidden">
-        <p id="compareVerdict" class="compare-meta"></p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Subject</th>
-                <th>You</th>
-                <th>Friend</th>
-                <th>Difference</th>
-              </tr>
-            </thead>
-            <tbody id="compareBody"></tbody>
-          </table>
+        <p id="compareVerdict" class="compare-verdict"></p>
+        <div class="compare-layout">
+          <div class="compare-panel">
+            <div class="panel-title">You <span id="youPanelRoll" class="panel-sub"></span></div>
+            <div id="youPanelSummary" class="panel-summary"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Subject</th>
+                    <th>Marks</th>
+                    <th>%</th>
+                    <th>Grade</th>
+                    <th>Lead</th>
+                  </tr>
+                </thead>
+                <tbody id="youCompareBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="compare-panel right">
+            <div class="panel-title">Friend <span id="friendPanelRoll" class="panel-sub"></span></div>
+            <div id="friendPanelSummary" class="panel-summary"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Subject</th>
+                    <th>Marks</th>
+                    <th>%</th>
+                    <th>Grade</th>
+                    <th>Lead</th>
+                  </tr>
+                </thead>
+                <tbody id="friendCompareBody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -689,37 +788,61 @@
         );
         const you = buildResult(youGroup, Number(rollInput.value.trim()));
 
-        const bySubject = new Map(you.rows.map(r => [r.subject, r]));
-        const friendBySubject = new Map(friend.rows.map(r => [r.subject, r]));
-        const subjects = [...new Set([...bySubject.keys(), ...friendBySubject.keys()])];
+        const youMap = new Map(you.rows.map(r => [r.subject, r]));
+        const friendMap = new Map(friend.rows.map(r => [r.subject, r]));
+        const subjects = [...new Set([...youMap.keys(), ...friendMap.keys()])];
 
         let youAhead = 0;
         let friendAhead = 0;
 
-        const rowsHtml = subjects.map(subject => {
-          const a = bySubject.get(subject);
-          const b = friendBySubject.get(subject);
-          const aCell = a
-            ? (a.marks === null ? "Absent" : `${a.marks} / ${a.total} <span class="summary-meta">(${a.percentText}, ${a.grade})</span>`)
-            : '<span class="diff-neutral">-</span>';
-          const bCell = b
-            ? (b.marks === null ? "Absent" : `${b.marks} / ${b.total} <span class="summary-meta">(${b.percentText}, ${b.grade})</span>`)
-            : '<span class="diff-neutral">-</span>';
+        const marksCell = (r) => {
+          if (!r) return '<span class="diff-neutral">-</span>';
+          if (r.marks === null) return '<span class="diff-neutral">Absent</span>';
+          return `${r.marks} / ${r.total}`;
+        };
 
-          let diffCell = '<span class="diff-neutral">-</span>';
-          if (a && b && a.marks !== null && b.marks !== null) {
-            const diff = a.marks - b.marks;
-            const cls = diff > 0 ? "diff-positive" : (diff < 0 ? "diff-negative" : "diff-neutral");
-            const sign = diff > 0 ? "+" : "";
-            diffCell = `<span class="${cls}">${sign}${diff} marks</span>`;
+        const leadCell = (diff, side) => {
+          if (diff === null) return '<span class="diff-neutral">-</span>';
+          if (diff === 0) return '<span class="diff-neutral">=</span>';
+          const myLead = side === "you" ? diff > 0 : diff < 0;
+          const cls = myLead ? "diff-positive" : "diff-negative";
+          const text = (myLead ? "+" : "-") + Math.abs(diff);
+          return `<span class="${cls}">${text}</span>`;
+        };
+
+        const getDiff = (subject) => {
+          const a = youMap.get(subject);
+          const b = friendMap.get(subject);
+          if (a && b && a.marks !== null && b.marks !== null) return a.marks - b.marks;
+          return null;
+        };
+
+        const youRowsHtml = subjects.map(subject => {
+          const a = youMap.get(subject);
+          const diff = getDiff(subject);
+          if (diff !== null) {
             if (diff > 0) youAhead++;
             else if (diff < 0) friendAhead++;
           }
-
-          return `<tr><td><strong>${subject}</strong></td><td>${aCell}</td><td>${bCell}</td><td>${diffCell}</td></tr>`;
+          return `<tr><td><strong>${subject}</strong></td><td>${marksCell(a)}</td><td>${a ? a.percentText : "-"}</td><td>${a ? a.grade : "-"}</td><td>${leadCell(diff, "you")}</td></tr>`;
         }).join("");
 
-        document.getElementById("compareBody").innerHTML = rowsHtml;
+        const friendRowsHtml = subjects.map(subject => {
+          const b = friendMap.get(subject);
+          return `<tr><td><strong>${subject}</strong></td><td>${marksCell(b)}</td><td>${b ? b.percentText : "-"}</td><td>${b ? b.grade : "-"}</td><td>${leadCell(getDiff(subject), "friend")}</td></tr>`;
+        }).join("");
+
+        const panelSummary = (res) => `
+          <span>Obtained: ${res.totalMax > 0 ? `${res.totalObtained} / ${res.totalMax}` : (res.hasAbsent ? "Absent" : "-")}</span>
+          <span>Percent: ${res.overallPct !== null ? res.overallPct.toFixed(1) + "%" : "-"}</span>
+          <span>Grade: ${res.overallPct !== null ? getGrade(res.overallPct) : "-"}</span>`;
+
+        document.getElementById("youPanelRoll").textContent = `(Roll ${rollInput.value.trim()})`;
+        document.getElementById("friendPanelRoll").textContent = `(Roll ${friendRoll})`;
+        document.getElementById("youPanelSummary").innerHTML = panelSummary(you);
+        document.getElementById("friendPanelSummary").innerHTML = panelSummary(friend);
+        document.getElementById("youCompareBody").innerHTML = youRowsHtml;
+        document.getElementById("friendCompareBody").innerHTML = friendRowsHtml;
 
         let verdict;
         if (you.overallPct === null || friend.overallPct === null) {
