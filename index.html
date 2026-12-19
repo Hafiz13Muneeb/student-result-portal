@@ -243,7 +243,6 @@
     <header>
       <h1 id="institutionName">Student Result Portal</h1>
       <p>Select your class and section, then enter your roll number to view your result.</p>
-      <p class="summary-meta" id="subjectInfo">Loading subjects…</p>
     </header>
 
     <div class="card">
@@ -357,13 +356,6 @@
 
       if (data.institution) {
         institutionName.textContent = data.institution;
-      }
-
-      const subjectInfo = document.getElementById("subjectInfo");
-      if (subjectInfo) {
-        const labels = data.classes
-          .flatMap(c => (c.subjects || []).map(s => `${s.subject} — ${s.test || ""}`.trim()));
-        subjectInfo.textContent = "Subjects loaded: " + (labels.join(" | ") || "none");
       }
 
       const passingPercent = typeof data.defaultPassingPercent === "number" ? data.defaultPassingPercent : 33;
