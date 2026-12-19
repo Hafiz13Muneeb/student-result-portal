@@ -243,6 +243,8 @@
     <header>
       <h1 id="institutionName">Student Result Portal</h1>
       <p>Select your class and section, then enter your roll number to view your result.</p>
+      <p class="summary-meta" id="subjectInfo">Loading subjects…</p>
+      <p class="summary-meta"><a href="data/Award%20List%20English%20C1%201st%20Year.pdf" target="_blank" rel="noopener">Download Award List (PDF)</a></p>
     </header>
 
     <div class="card">
@@ -315,7 +317,7 @@
   </div>
 
   <!-- External Data File -->
-  <script src="results-data.js"></script>
+  <script src="results-data.js?v=4"></script>
 
   <script>
     (function () {
@@ -356,6 +358,13 @@
 
       if (data.institution) {
         institutionName.textContent = data.institution;
+      }
+
+      const subjectInfo = document.getElementById("subjectInfo");
+      if (subjectInfo) {
+        const labels = data.classes
+          .flatMap(c => (c.subjects || []).map(s => `${s.subject} — ${s.test || ""}`.trim()));
+        subjectInfo.textContent = "Subjects loaded: " + (labels.join(" | ") || "none");
       }
 
       const passingPercent = typeof data.defaultPassingPercent === "number" ? data.defaultPassingPercent : 33;
