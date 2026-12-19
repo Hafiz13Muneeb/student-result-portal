@@ -236,6 +236,26 @@
     .table-wrap {
       overflow-x: auto;
     }
+
+    .compare-meta {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .diff-positive {
+      color: var(--pass-text);
+      font-weight: 600;
+    }
+
+    .diff-negative {
+      color: var(--fail-text);
+      font-weight: 600;
+    }
+
+    .diff-neutral {
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
@@ -312,6 +332,54 @@
         </table>
       </div>
     </div>
+
+    <div id="compareCard" class="card hidden">
+      <div class="summary-header">
+        <h2>Compare Results</h2>
+        <div id="compareMeta" class="summary-meta">-</div>
+      </div>
+
+      <form id="compareForm">
+        <div class="form-grid">
+          <div>
+            <label for="compareClassSelect">Friend's Class</label>
+            <select id="compareClassSelect" required>
+              <option value="">Select Class</option>
+            </select>
+          </div>
+          <div>
+            <label for="compareSectionSelect">Friend's Section</label>
+            <select id="compareSectionSelect" required disabled>
+              <option value="">Select Section</option>
+            </select>
+          </div>
+          <div>
+            <label for="compareRollInput">Friend's Roll Number</label>
+            <input type="number" id="compareRollInput" placeholder="e.g. 611" required />
+          </div>
+        </div>
+        <button type="submit">Compare</button>
+      </form>
+
+      <div id="compareError" class="alert hidden"></div>
+
+      <div id="compareOutput" class="hidden">
+        <p id="compareVerdict" class="compare-meta"></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>You</th>
+                <th>Friend</th>
+                <th>Difference</th>
+              </tr>
+            </thead>
+            <tbody id="compareBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- External Data File -->
@@ -326,6 +394,14 @@
       const errorBox = document.getElementById("errorBox");
       const resultCard = document.getElementById("resultCard");
       const institutionName = document.getElementById("institutionName");
+      const compareCard = document.getElementById("compareCard");
+      const compareForm = document.getElementById("compareForm");
+      const compareClassSelect = document.getElementById("compareClassSelect");
+      const compareSectionSelect = document.getElementById("compareSectionSelect");
+      const compareRollInput = document.getElementById("compareRollInput");
+      const compareError = document.getElementById("compareError");
+      const compareOutput = document.getElementById("compareOutput");
+      const compareMeta = document.getElementById("compareMeta");
 
       const data = window.RESULTS_DATA;
 
@@ -333,6 +409,7 @@
         errorBox.textContent = msg;
         errorBox.classList.remove("hidden");
         resultCard.classList.add("hidden");
+        compareCard.classList.add("hidden");
       }
 
       function clearError() {
@@ -347,6 +424,90 @@
         if (percent >= 40) return "D";
         if (percent >= 33) return "E";
         return "F";
+      }
+
+      function buildResult(group, rollNo) {
+        const rows = [];
+        let totalObtained = 0;
+        let totalMax = 0;
+        let hasAbsent = false;
+        let hasFail = false;
+
+        group.subjects.forEach(subj => {
+          const record = subj.results.find(r => Number(r.roll_no) === rollNo);
+          if (!record) return;
+
+          const maxMarks = Number(subj.totalMarks) || 0;
+          const isAbsent = record.status === "absent" || record.marks === null || record.marks === undefined;
+
+          if (isAbsent) {
+            hasAbsent = true;
+            rows.push({
+              subject: subj.subject,
+              test: subj.test || "-",
+              obtained: "Absent",
+              marks: null,
+              total: maxMarks,
+              percentText: "-",
+              grade: "-",
+              statusText: "Absent",
+              badgeClass: "badge-absent"
+            });
+          } else {
+            const marks = Number(record.marks);
+            const pct = maxMarks > 0 ? (marks / maxMarks) * 100 : 0;
+            const passed = pct >= passingPercent;
+            if (!passed) hasFail = true;
+
+            totalObtained += marks;
+            totalMax += maxMarks;
+
+            rows.push({
+              subject: subj.subject,
+              test: subj.test || "-",
+              obtained: marks,
+              marks: marks,
+              total: maxMarks,
+              percentText: pct.toFixed(1) + "%",
+              grade: getGrade(pct),
+              statusText: passed ? "Pass" : "Fail",
+              badgeClass: passed ? "badge-pass" : "badge-fail"
+            });
+          }
+        });
+
+        const overallPct = totalMax > 0 ? (totalObtained / totalMax) * 100 : null;
+        return {
+          rows,
+          totalObtained,
+          totalMax,
+          hasAbsent,
+          hasFail,
+          overallPct,
+          summary: totalMax > 0
+            ? `${totalObtained} / ${totalMax} (${overallPct.toFixed(1)}%, ${getGrade(overallPct)})`
+            : (hasAbsent ? "Absent" : "-")
+        };
+      }
+
+      function populateSections(select, className) {
+        select.innerHTML = '<option value="">Select Section</option>';
+        if (!className) {
+          select.disabled = true;
+          return [];
+        }
+        const sections = [...new Set(data.classes
+          .filter(c => c.className === className)
+          .map(c => c.section))];
+        sections.forEach(sec => {
+          const opt = document.createElement("option");
+          opt.value = sec;
+          opt.textContent = sec;
+          select.appendChild(opt);
+        });
+        select.disabled = false;
+        if (sections.length === 1) select.value = sections[0];
+        return sections;
       }
 
       if (!data || !Array.isArray(data.classes)) {
@@ -418,74 +579,27 @@
           return;
         }
 
-        const rows = [];
-        let totalObtained = 0;
-        let totalMax = 0;
-        let hasAbsent = false;
-        let hasFail = false;
-
-        group.subjects.forEach(subj => {
-          const record = subj.results.find(r => Number(r.roll_no) === rollNo);
-          if (!record) return;
-
-          const maxMarks = Number(subj.totalMarks) || 0;
-          const isAbsent = record.status === "absent" || record.marks === null || record.marks === undefined;
-
-          if (isAbsent) {
-            hasAbsent = true;
-            rows.push({
-              subject: subj.subject,
-              test: subj.test || "-",
-              obtained: "Absent",
-              total: maxMarks,
-              percentText: "-",
-              grade: "-",
-              statusText: "Absent",
-              badgeClass: "badge-absent"
-            });
-          } else {
-            const marks = Number(record.marks);
-            const pct = maxMarks > 0 ? (marks / maxMarks) * 100 : 0;
-            const passed = pct >= passingPercent;
-            if (!passed) hasFail = true;
-
-            totalObtained += marks;
-            totalMax += maxMarks;
-
-            rows.push({
-              subject: subj.subject,
-              test: subj.test || "-",
-              obtained: marks,
-              total: maxMarks,
-              percentText: pct.toFixed(1) + "%",
-              grade: getGrade(pct),
-              statusText: passed ? "Pass" : "Fail",
-              badgeClass: passed ? "badge-pass" : "badge-fail"
-            });
-          }
-        });
-
-        if (rows.length === 0) {
+        const result = buildResult(group, rollNo);
+        if (result.rows.length === 0) {
           showError(`No result found for Roll No ${rollNo} in ${selectedClass} (${selectedSection}).`);
           return;
         }
 
         // Render header & summary
         document.getElementById("studentHeading").textContent = `Roll No: ${rollNo}`;
-        document.getElementById("studentMeta").textContent = `${selectedClass} â€” Section ${selectedSection}`;
+        document.getElementById("studentMeta").textContent = `${selectedClass} — Section ${selectedSection}`;
 
-        const overallPct = totalMax > 0 ? (totalObtained / totalMax) * 100 : null;
         document.getElementById("statObtained").textContent =
-          totalMax > 0 ? `${totalObtained} / ${totalMax}` : "Absent";
+          result.totalMax > 0 ? `${result.totalObtained} / ${result.totalMax}` : "Absent";
         document.getElementById("statPercent").textContent =
-          overallPct !== null ? `${overallPct.toFixed(1)}%` : "-";
+          result.overallPct !== null ? `${result.overallPct.toFixed(1)}%` : "-";
         document.getElementById("statGrade").textContent =
-          overallPct !== null ? getGrade(overallPct) : "-";
+          result.overallPct !== null ? getGrade(result.overallPct) : "-";
 
         const overallBadge = document.getElementById("overallBadge");
-        if (totalMax === 0 && hasAbsent) {
+        if (result.totalMax === 0 && result.hasAbsent) {
           overallBadge.innerHTML = '<span class="badge badge-absent">Absent</span>';
-        } else if (hasFail || hasAbsent) {
+        } else if (result.hasFail || result.hasAbsent) {
           overallBadge.innerHTML = '<span class="badge badge-fail">Needs Review / Fail</span>';
         } else {
           overallBadge.innerHTML = '<span class="badge badge-pass">Pass</span>';
@@ -493,7 +607,7 @@
 
         // Render table rows
         const tbody = document.getElementById("resultBody");
-        tbody.innerHTML = rows.map(r => `
+        tbody.innerHTML = result.rows.map(r => `
           <tr>
             <td><strong>${r.subject}</strong></td>
             <td>${r.test}</td>
@@ -506,6 +620,118 @@
         `).join("");
 
         resultCard.classList.remove("hidden");
+
+        // Prepare compare card (pre-fill with this student's class/section)
+        uniqueClasses.forEach(cls => {
+          if ([...compareClassSelect.options].some(o => o.value === cls)) return;
+          const opt = document.createElement("option");
+          opt.value = cls;
+          opt.textContent = cls;
+          compareClassSelect.appendChild(opt);
+        });
+        compareClassSelect.value = selectedClass;
+        populateSections(compareSectionSelect, selectedClass);
+        compareSectionSelect.value = selectedSection;
+        compareRollInput.value = "";
+        compareError.classList.add("hidden");
+        compareOutput.classList.add("hidden");
+        compareMeta.textContent = `You: Roll ${rollNo} — ${result.summary}`;
+        compareCard.classList.remove("hidden");
+      });
+
+      compareClassSelect.addEventListener("change", () => {
+        populateSections(compareSectionSelect, compareClassSelect.value);
+      });
+
+      compareForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        compareError.classList.add("hidden");
+        compareOutput.classList.add("hidden");
+
+        const friendClass = compareClassSelect.value;
+        const friendSection = compareSectionSelect.value;
+        const friendRoll = Number(compareRollInput.value.trim());
+
+        if (!friendClass || !friendSection || !friendRoll) {
+          compareError.textContent = "Please select Friend's Class, Section, and enter a valid Roll Number.";
+          compareError.classList.remove("hidden");
+          return;
+        }
+
+        const friendGroup = data.classes.find(
+          c => c.className === friendClass && c.section === friendSection
+        );
+
+        if (!friendGroup) {
+          compareError.textContent = "Friend's Class and Section not found in data.";
+          compareError.classList.remove("hidden");
+          return;
+        }
+
+        const friendRollSameAsYou = friendClass === classSelect.value &&
+          friendSection === sectionSelect.value && friendRoll === Number(rollInput.value.trim());
+        if (friendRollSameAsYou) {
+          compareError.textContent = "This is the same roll number as yours. Enter a friend's roll number.";
+          compareError.classList.remove("hidden");
+          return;
+        }
+
+        const friend = buildResult(friendGroup, friendRoll);
+        if (friend.rows.length === 0) {
+          compareError.textContent = `No result found for Roll No ${friendRoll} in ${friendClass} (${friendSection}).`;
+          compareError.classList.remove("hidden");
+          return;
+        }
+
+        // Use the current student's result again from the displayed data
+        const youGroup = data.classes.find(
+          c => c.className === classSelect.value && c.section === sectionSelect.value
+        );
+        const you = buildResult(youGroup, Number(rollInput.value.trim()));
+
+        const bySubject = new Map(you.rows.map(r => [r.subject, r]));
+        const friendBySubject = new Map(friend.rows.map(r => [r.subject, r]));
+        const subjects = [...new Set([...bySubject.keys(), ...friendBySubject.keys()])];
+
+        let youAhead = 0;
+        let friendAhead = 0;
+
+        const rowsHtml = subjects.map(subject => {
+          const a = bySubject.get(subject);
+          const b = friendBySubject.get(subject);
+          const aCell = a
+            ? (a.marks === null ? "Absent" : `${a.marks} / ${a.total} <span class="summary-meta">(${a.percentText}, ${a.grade})</span>`)
+            : '<span class="diff-neutral">-</span>';
+          const bCell = b
+            ? (b.marks === null ? "Absent" : `${b.marks} / ${b.total} <span class="summary-meta">(${b.percentText}, ${b.grade})</span>`)
+            : '<span class="diff-neutral">-</span>';
+
+          let diffCell = '<span class="diff-neutral">-</span>';
+          if (a && b && a.marks !== null && b.marks !== null) {
+            const diff = a.marks - b.marks;
+            const cls = diff > 0 ? "diff-positive" : (diff < 0 ? "diff-negative" : "diff-neutral");
+            const sign = diff > 0 ? "+" : "";
+            diffCell = `<span class="${cls}">${sign}${diff} marks</span>`;
+            if (diff > 0) youAhead++;
+            else if (diff < 0) friendAhead++;
+          }
+
+          return `<tr><td><strong>${subject}</strong></td><td>${aCell}</td><td>${bCell}</td><td>${diffCell}</td></tr>`;
+        }).join("");
+
+        document.getElementById("compareBody").innerHTML = rowsHtml;
+
+        let verdict;
+        if (you.overallPct === null || friend.overallPct === null) {
+          verdict = "Comparison unavailable because one result is marked Absent.";
+        } else {
+          const d = you.overallPct - friend.overallPct;
+          const who = d > 0 ? "You are ahead" : (d < 0 ? "Your friend is ahead" : "Both are equal");
+          verdict = `${who} overall by ${Math.abs(d).toFixed(1)}% — You: ${you.summary}, Friend: ${friend.summary}. Subject wins: you ${youAhead}, friend ${friendAhead}.`;
+        }
+        document.getElementById("compareVerdict").textContent = verdict;
+        compareMeta.textContent = `You: Roll ${rollInput.value.trim()} vs Friend: Roll ${friendRoll} (${friendClass} / ${friendSection})`;
+        compareOutput.classList.remove("hidden");
       });
     })();
   </script>
