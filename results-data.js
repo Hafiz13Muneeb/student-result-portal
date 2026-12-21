@@ -615,7 +615,7 @@ window.RESULTS_DATA = {
         },
         {
           "subject": "THQ (Tarjuma-tul-Quran)",
-          "test": "December Test 2025",
+          "test": "December Test 2026",
           "totalMarks": 50,
           "teacherName": "Iftikhar-ul-Hassan",
           "studentsPresent": 56,
